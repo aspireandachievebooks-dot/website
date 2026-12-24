@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  // Supabase public project configuration. The publishable key is designed for browser use;
-  // database safety is enforced by grants and Row Level Security.
+  // Supabase publishable key is intended for browser applications.
+  // Public data access is restricted by database grants and Row Level Security.
   const SUPABASE_URL = "https://xnbnhaqbwvysdgxqlrmj.supabase.co";
   const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_lD2kyxCWu10iY450OAQxZg_aRt1IeYA";
   const WHATSAPP_NUMBER = "919640394677";
@@ -15,13 +15,15 @@
     count: document.getElementById("book-count"),
     empty: document.getElementById("empty-state"),
     loadMore: document.getElementById("load-more"),
+    audienceButtons: document.querySelectorAll("[data-audience]"),
+    category: document.getElementById("category-filter"),
     dialog: document.getElementById("book-dialog"),
     dialogContent: document.getElementById("dialog-content")
   };
 
-  let supabaseClient;
   let allBooks = [];
   let visibleLimit = PAGE_SIZE;
+  let selectedAudience = "all";
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -43,20 +45,47 @@
     return "https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(message);
   };
 
+  function populateCategories() {
+    // Category choices are derived from the current available-books data in Supabase.
+    const categories = [...new Set(
+      allBooks.map((book) => (book.category || "").trim()).filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b));
+
+    elements.category.innerHTML = '<option value="">All Categories</option>' +
+      categories.map((category) =>
+        '<option value="' + escapeHtml(category) + '">' + escapeHtml(category) + '</option>'
+      ).join("");
+  }
+
+  function matchesAudience(book) {
+    const ageGroup = (book.age_group || "").trim().toLocaleLowerCase();
+    if (selectedAudience === "adults") return ageGroup === "adults";
+    // Kids includes non-adult age groups such as "13–18 Years".
+    if (selectedAudience === "kids") return ageGroup !== "" && ageGroup !== "adults";
+    return true;
+  }
+
   function renderBooks() {
     const term = elements.search.value.trim().toLocaleLowerCase();
+    const selectedCategory = elements.category.value;
+
     const filtered = allBooks.filter((book) => {
-      const title = (book.title || "").toLocaleLowerCase();
-      const author = (book.author || "").toLocaleLowerCase();
-      return title.includes(term) || author.includes(term);
+      const searchableText = [book.title, book.author, book.category, book.language]
+        .filter(Boolean).join(" ").toLocaleLowerCase();
+      const matchesSearch = searchableText.includes(term);
+      const matchesCategory = !selectedCategory || book.category === selectedCategory;
+      return matchesSearch && matchesCategory && matchesAudience(book);
     });
+
     const shown = filtered.slice(0, visibleLimit);
     elements.count.textContent = filtered.length + (filtered.length === 1 ? " book" : " books");
+
     elements.grid.innerHTML = shown.map((book) => {
       const cover = book.image_url
-        ? '<img src="' + escapeHtml(book.image_url) + '" alt="' + escapeHtml(book.title) + '" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false">'
-          + '<span class="cover-placeholder" hidden>Book cover unavailable</span>'
+        ? '<img src="' + escapeHtml(book.image_url) + '" alt="' + escapeHtml(book.title) + '" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false">' +
+          '<span class="cover-placeholder" hidden>Book cover unavailable</span>'
         : '<span class="cover-placeholder">Book cover unavailable</span>';
+
       return '<article class="book-card">' +
         '<div class="cover-wrap">' + cover + '</div>' +
         '<div class="book-info">' +
@@ -69,8 +98,17 @@
           '</div>' +
         '</div></article>';
     }).join("");
+
     elements.empty.hidden = filtered.length !== 0;
     elements.loadMore.hidden = shown.length >= filtered.length;
+  }
+
+  function updateAudienceButtons() {
+    elements.audienceButtons.forEach((button) => {
+      const isSelected = button.dataset.audience === selectedAudience;
+      button.classList.toggle("active", isSelected);
+      button.setAttribute("aria-pressed", String(isSelected));
+    });
   }
 
   function showBookDetails(book) {
@@ -85,6 +123,7 @@
       book.recommended_for ? "<p><strong>Recommended for:</strong> " + escapeHtml(book.recommended_for) + "</p>" : "",
       book.description ? '<p class="dialog-description">' + escapeHtml(book.description) + "</p>" : ""
     ].join("");
+
     elements.dialogContent.innerHTML =
       '<div class="dialog-book"><div>' + image + '</div><div>' +
       '<h2 id="dialog-title">' + escapeHtml(book.title) + '</h2>' +
@@ -99,16 +138,20 @@
     if (!window.supabase || !window.supabase.createClient) {
       throw new Error("The catalogue service could not be loaded. Please refresh the page.");
     }
-    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
     const { data, error } = await supabaseClient
       .from("books")
       .select("id,book_code,title,author,category,language,mrp,selling_price,image_url,description,age_group,recommended_for")
       .eq("available", true)
       .order("title", { ascending: true });
+
     if (error) throw error;
     allBooks = data || [];
+    populateCategories();
     elements.status.hidden = true;
     renderBooks();
+
     if (allBooks.length === 0) {
       elements.status.hidden = false;
       elements.status.textContent = "There are no available books to display right now.";
@@ -119,16 +162,33 @@
     visibleLimit = PAGE_SIZE;
     renderBooks();
   });
+
+  elements.audienceButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      selectedAudience = button.dataset.audience;
+      visibleLimit = PAGE_SIZE;
+      updateAudienceButtons();
+      renderBooks();
+    });
+  });
+
+  elements.category.addEventListener("change", () => {
+    visibleLimit = PAGE_SIZE;
+    renderBooks();
+  });
+
   elements.loadMore.addEventListener("click", () => {
     visibleLimit += PAGE_SIZE;
     renderBooks();
   });
+
   elements.grid.addEventListener("click", (event) => {
     const button = event.target.closest("[data-view]");
     if (!button) return;
     const book = allBooks.find((item) => String(item.id) === button.dataset.view);
     if (book) showBookDetails(book);
   });
+
   elements.dialog.querySelector(".dialog-close").addEventListener("click", () => elements.dialog.close());
   elements.dialog.addEventListener("click", (event) => {
     if (event.target === elements.dialog) elements.dialog.close();
