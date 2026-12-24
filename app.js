@@ -15,7 +15,7 @@
     count: document.getElementById("book-count"),
     empty: document.getElementById("empty-state"),
     loadMore: document.getElementById("load-more"),
-    audienceButtons: document.querySelectorAll("[data-audience]"),
+    audienceButtons: document.querySelectorAll("[data-filter]"),
     category: document.getElementById("category-filter"),
     dialog: document.getElementById("book-dialog"),
     dialogContent: document.getElementById("dialog-content")
@@ -45,13 +45,29 @@
     return "https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(message);
   };
 
+  function booksForSelectedMode() {
+    if (selectedAudience === "library") {
+      return allBooks.filter((book) => (book.category || "").toLocaleLowerCase().includes("library"));
+    }
+    if (selectedAudience === "reminder") {
+      return allBooks.filter((book) => (book.category || "").trim().toLocaleLowerCase() === "reminder books");
+    }
+    return allBooks.filter(matchesAudience);
+  }
+
   function populateCategories() {
-    // Category choices are derived from the current available-books data in Supabase.
+    // Category choices are generated dynamically from the books in the selected mode.
     const categories = [...new Set(
-      allBooks.map((book) => (book.category || "").trim()).filter(Boolean)
+      booksForSelectedMode().map((book) => (book.category || "").trim()).filter(Boolean)
     )].sort((a, b) => a.localeCompare(b));
 
-    elements.category.innerHTML = '<option value="">All Categories</option>' +
+    const defaultLabel = selectedAudience === "library"
+      ? "All Library Categories"
+      : selectedAudience === "reminder"
+        ? "All Reminder Books"
+        : "All Categories";
+
+    elements.category.innerHTML = '<option value="">'+ defaultLabel +'</option>' +
       categories.map((category) =>
         '<option value="' + escapeHtml(category) + '">' + escapeHtml(category) + '</option>'
       ).join("");
@@ -62,6 +78,8 @@
     if (selectedAudience === "adults") return ageGroup === "adults";
     // Kids includes non-adult age groups such as "13–18 Years".
     if (selectedAudience === "kids") return ageGroup !== "" && ageGroup !== "adults";
+    if (selectedAudience === "library") return (book.category || "").toLocaleLowerCase().includes("library");
+    if (selectedAudience === "reminder") return (book.category || "").trim().toLocaleLowerCase() === "reminder books";
     return true;
   }
 
@@ -91,7 +109,6 @@
         '<div class="book-info">' +
           '<h3 class="book-title">' + escapeHtml(book.title) + '</h3>' +
           '<p class="book-author">' + escapeHtml(book.author || "Author not listed") + '</p>' +
-          '<p class="book-price">' + escapeHtml(formatPrice(book.selling_price)) + '</p>' +
           '<div class="book-actions">' +
             '<button class="view-button" type="button" data-view="' + escapeHtml(book.id) + '">View</button>' +
             '<a class="enquire-button" href="' + escapeHtml(whatsappUrl(book)) + '" target="_blank" rel="noopener">Enquire</a>' +
@@ -105,7 +122,7 @@
 
   function updateAudienceButtons() {
     elements.audienceButtons.forEach((button) => {
-      const isSelected = button.dataset.audience === selectedAudience;
+      const isSelected = button.dataset.filter === selectedAudience;
       button.classList.toggle("active", isSelected);
       button.setAttribute("aria-pressed", String(isSelected));
     });
@@ -127,7 +144,6 @@
     elements.dialogContent.innerHTML =
       '<div class="dialog-book"><div>' + image + '</div><div>' +
       '<h2 id="dialog-title">' + escapeHtml(book.title) + '</h2>' +
-      '<p class="dialog-price">' + escapeHtml(formatPrice(book.selling_price)) + '</p>' +
       '<div class="dialog-meta">' + details + '</div>' +
       '<a class="whatsapp-button" href="' + escapeHtml(whatsappUrl(book)) + '" target="_blank" rel="noopener">Enquire on WhatsApp</a>' +
       '</div></div>';
@@ -165,8 +181,9 @@
 
   elements.audienceButtons.forEach((button) => {
     button.addEventListener("click", () => {
-      selectedAudience = button.dataset.audience;
+      selectedAudience = button.dataset.filter;
       visibleLimit = PAGE_SIZE;
+      populateCategories();
       updateAudienceButtons();
       renderBooks();
     });
