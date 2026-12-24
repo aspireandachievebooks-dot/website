@@ -35,12 +35,26 @@
 
       <label class="search-box" for="book-search">
         <span aria-hidden="true">⌕</span>
-        <input id="book-search" type="search" placeholder="Search by book title or author..." autocomplete="off">
+        <input id="book-search" type="search" placeholder="Search by title, author, category or language..." autocomplete="off">
       </label>
+
+      <div class="catalogue-filters">
+        <div class="audience-buttons" role="group" aria-label="Filter books by audience">
+          <button class="audience-button active" type="button" data-audience="all" aria-pressed="true">All Books</button>
+          <button class="audience-button" type="button" data-audience="adults" aria-pressed="false">Adults</button>
+          <button class="audience-button" type="button" data-audience="kids" aria-pressed="false">Kids</button>
+        </div>
+        <label class="category-select-label" for="category-filter">
+          <span class="visually-hidden">Filter by category</span>
+          <select id="category-filter" class="category-select">
+            <option value="">All Categories</option>
+          </select>
+        </label>
+      </div>
 
       <p id="catalogue-status" class="status-message" role="status">Loading books…</p>
       <div id="book-grid" class="book-grid"></div>
-      <p id="empty-state" class="empty-state" hidden>No matching books found. Try another title or author.</p>
+      <p id="empty-state" class="empty-state" hidden>No matching books found. Try another search or filter.</p>
       <div class="load-more-wrap"><button id="load-more" class="secondary-button" type="button" hidden>Load more books</button></div>
     </section>
 
